@@ -161,7 +161,67 @@ export default function Home() {
           <article><div className="stat-head">Motor de regras <Bot size={17} /></div><strong className="green">{enabled ? 'ATIVO' : 'PAUSADO'}</strong><small>Classificação no navegador</small></article>
         </div>
 
-        <div className="content-grid">
+        {tab === 'Filtros' ? (
+          <section className="panel settings-panel" style={{ maxWidth: '900px' }}>
+            <div className="panel-title">
+              <div>
+                <h3>Central de filtros</h3>
+                <p>Configure as regras de identificação de mensagens suspeitas.</p>
+              </div>
+              <ShieldCheck size={20} />
+            </div>
+
+            <label className="toggle-line">
+              <span>
+                <b>Classificação automática</b>
+                <small>Identificar mensagens que correspondam às regras.</small>
+              </span>
+              <button
+                className={`switch ${enabled ? 'on' : ''}`}
+                onClick={() => setEnabled(!enabled)}
+                aria-label="Ativar classificação automática"
+              ><i /></button>
+            </label>
+
+            <div className="field">
+              <label>Nível de rigor</label>
+              <select value={strict} onChange={(event) => setStrict(event.target.value)}>
+                <option>Baixo</option>
+                <option>Médio</option>
+                <option>Alto</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label>Palavras e expressões proibidas ou suspeitas</label>
+              <textarea
+                value={terms}
+                onChange={(event) => setTerms(event.target.value)}
+                rows={7}
+                placeholder="Ex.: spam, link suspeito, golpe..."
+              />
+              <small>Separe cada palavra ou expressão por vírgula.</small>
+            </div>
+
+            <div className="field">
+              <label>Termos cadastrados: {termList.length}</label>
+              <p>{termList.join(' • ') || 'Nenhum termo cadastrado.'}</p>
+            </div>
+
+            <button
+              className="primary"
+              onClick={() => setNotice('Filtros atualizados nesta sessão local.')}
+            >Salvar filtros</button>
+
+            {notice && <p className="notice">{notice}</p>}
+
+            <div className="rule-note">
+              <Wifi size={16} />
+              <span>Configurações locais de demonstração. Ainda não há persistência em banco de dados nem conexão com o TikTok.</span>
+            </div>
+          </section>
+        ) : (
+          <div className="content-grid">
           <section className="panel chat-panel">
             <div className="panel-title">
               <div><h3>Atividade do chat</h3><p>Mensagens recentes e classificação automática</p></div>
@@ -205,7 +265,8 @@ export default function Home() {
             {notice && <p className="notice">{notice}</p>}
             <div className="rule-note"><Wifi size={16} /><span>As regras atuais funcionam apenas nesta demonstração e não são salvas em banco de dados.</span></div>
           </section>
-        </div>
+          </div>
+        )}
 
         <footer><span>© 2026 $ilvah LIVE Moderator</span><span><span className="footer-dot" /> Ambiente de demonstração</span></footer>
       </section>
