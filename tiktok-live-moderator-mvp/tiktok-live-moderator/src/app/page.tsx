@@ -56,6 +56,8 @@ export default function Home() {
   const [strict, setStrict] = useState('Médio');
   const [tab, setTab] = useState('Visão geral');
   const [notice, setNotice] = useState('');
+  const [messageSearch, setMessageSearch] = useState('');
+  const [riskFilter, setRiskFilter] = useState('todos');
 
   useEffect(() => {
     try {
@@ -78,6 +80,12 @@ export default function Home() {
     [terms],
   );
   const pending = messages.filter((message) => message.risk !== 'normal' && !blocked.includes(message.user));
+  const visibleMessages = messages.filter((message) => {
+    const search = messageSearch.trim().toLowerCase();
+    const matchesSearch = !search || message.user.toLowerCase().includes(search) || message.text.toLowerCase().includes(search);
+    const matchesRisk = riskFilter === 'todos' || message.risk === riskFilter;
+    return matchesSearch && matchesRisk;
+  });
 
   function classify(messageText: string): Risk {
     const normalized = messageText.toLowerCase();
@@ -246,6 +254,60 @@ export default function Home() {
             <div className="rule-note">
               <Wifi size={16} />
               <span>Configurações locais de demonstração. Ainda não há persistência em banco de dados nem conexão com o TikTok.</span>
+            </div>
+          </section>
+        ) : tab === 'Mensagens' ? (
+          <section className="panel" style={{ margin: '18px 38px 25px' }}>
+            <div className="panel-title">
+              <div>
+                <h3>Histórico de mensagens</h3>
+                <p>{visibleMessages.length} mensagem(ns) encontrada(s).</p>
+              </div>
+              <button className="secondary" onClick={simulate}>+ Simular mensagem</button>
+            </div>
+
+            <div className="field">
+              <label>Pesquisar usuário ou mensagem</label>
+              <input
+                value={messageSearch}
+                onChange={(event) => setMessageSearch(event.target.value)}
+                placeholder="Digite para pesquisar..."
+                style={{ width: '100%', background: '#0d121a', color: '#dce4ee', border: '1px solid #303949', borderRadius: '7px', padding: '10px' }}
+              />
+            </div>
+
+            <div className="field">
+              <label>Filtrar por classificação</label>
+              <select value={riskFilter} onChange={(event) => setRiskFilter(event.target.value)}>
+                <option value="todos">Todas</option>
+                <option value="normal">Normal</option>
+                <option value="suspeito">Suspeito</option>
+                <option value="alto">Alto risco</option>
+              </select>
+            </div>
+
+            <div className="table-head" style={{ marginTop: '20px' }}>
+              <span>USUÁRIO / MENSAGEM</span><span>HORÁRIO</span><span>STATUS</span><span>AÇÃO</span>
+            </div>
+            <div className="message-list">
+              {visibleMessages.length ? visibleMessages.map((message) => (
+                <div className="message-row" key={message.id}>
+                  <div className="message-info">
+                    <b>{message.user}</b><span>{message.text}</span>
+                  </div>
+                  <time>{message.time}</time>
+                  <span className={`tag ${blocked.includes(message.user) ? 'done' : message.risk}`}>
+                    {blocked.includes(message.user) ? 'Revisado' : message.risk === 'normal' ? 'Normal' : message.risk === 'alto' ? 'Alto risco' : 'Suspeito'}
+                  </span>
+                  <button className="review" onClick={() => review(message.user)} disabled={blocked.includes(message.user)}>
+                    {blocked.includes(message.user) ? <Check size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              )) : <p className="notice">Nenhuma mensagem encontrada.</p>}
+            </div>
+            <div className="rule-note">
+              <Wifi size={16} />
+              <span>Dados fictícios. Nenhuma ação é executada no TikTok.</span>
             </div>
           </section>
         ) : (
