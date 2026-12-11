@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -57,6 +57,22 @@ export default function Home() {
   const [tab, setTab] = useState('Visão geral');
   const [notice, setNotice] = useState('');
 
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('silvah-live-moderator-filters');
+      if (!saved) return;
+
+      const config = JSON.parse(saved);
+
+      if (typeof config.enabled === 'boolean') setEnabled(config.enabled);
+      if (['Baixo', 'Médio', 'Alto'].includes(config.strict)) setStrict(config.strict);
+      if (typeof config.terms === 'string') setTerms(config.terms);
+    } catch {
+      console.error('Não foi possível carregar os filtros salvos.');
+    }
+  }, []);
+
+
   const termList = useMemo(
     () => terms.split(',').map((term) => term.trim().toLowerCase()).filter(Boolean),
     [terms],
@@ -92,6 +108,18 @@ export default function Home() {
   function review(user: string) {
     setBlocked((oldUsers) => oldUsers.includes(user) ? oldUsers : [...oldUsers, user]);
     setNotice(`${user} marcado para revisão/moderação local.`);
+  }
+
+  function saveFilters() {
+    try {
+      localStorage.setItem(
+        'silvah-live-moderator-filters',
+        JSON.stringify({ enabled, strict, terms })
+      );
+      setNotice('Filtros salvos neste navegador.');
+    } catch {
+      setNotice('Não foi possível salvar os filtros.');
+    }
   }
 
   return (
@@ -210,7 +238,7 @@ export default function Home() {
 
             <button
               className="primary"
-              onClick={() => setNotice('Filtros atualizados nesta sessão local.')}
+              onClick={saveFilters}
             >Salvar filtros</button>
 
             {notice && <p className="notice">{notice}</p>}
