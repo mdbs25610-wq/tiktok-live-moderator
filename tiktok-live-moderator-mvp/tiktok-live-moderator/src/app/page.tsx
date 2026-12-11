@@ -58,6 +58,36 @@ export default function Home() {
   const [notice, setNotice] = useState('');
   const [messageSearch, setMessageSearch] = useState('');
   const [riskFilter, setRiskFilter] = useState('todos');
+  const [userSearch, setUserSearch] = useState('');
+  const [selectedUser, setSelectedUser] = useState('');
+
+  const userStats = useMemo(() => {
+    const grouped = new Map<string, ChatMessage[]>();
+
+    messages.forEach((message) => {
+      const history = grouped.get(message.user) || [];
+      history.push(message);
+      grouped.set(message.user, history);
+    });
+
+    return Array.from(grouped.entries())
+      .map(([user, history]) => ({
+        user,
+        count: history.length,
+        risk: history.some((m) => m.risk === 'alto')
+          ? 'alto' as Risk
+          : history.some((m) => m.risk === 'suspeito')
+            ? 'suspeito' as Risk
+            : 'normal' as Risk,
+        latest: history[0]?.time || '',
+        reviewed: blocked.includes(user),
+      }))
+      .filter((item) => item.user.toLowerCase().includes(userSearch.trim().toLowerCase()));
+  }, [messages, blocked, userSearch]);
+
+  const selectedUserMessages = messages.filter(
+    (message) => message.user === selectedUser
+  );
 
   useEffect(() => {
     try {
@@ -308,6 +338,77 @@ export default function Home() {
             <div className="rule-note">
               <Wifi size={16} />
               <span>Dados fictícios. Nenhuma ação é executada no TikTok.</span>
+            </div>
+          </section>
+        ) : tab === 'Usuários' ? (
+          <section className="panel" style={{ margin: '18px 38px 25px' }}>
+            <div className="panel-title">
+              <div>
+                <h3>Usuários identificados</h3>
+                <p>{userStats.length} usuário(s) encontrado(s).</p>
+              </div>
+              <Users size={20} />
+            </div>
+
+            <div className="field">
+              <label>Pesquisar usuário</label>
+              <input
+                value={userSearch}
+                onChange={(event) => setUserSearch(event.target.value)}
+                placeholder="Digite o nome do usuário..."
+                style={{ width: '100%', background: '#0d121a', color: '#dce4ee', border: '1px solid #303949', borderRadius: '7px', padding: '10px' }}
+              />
+            </div>
+
+            <div className="message-list">
+              {userStats.length ? userStats.map((item) => (
+                <div className="message-row" key={item.user}>
+                  <div className="message-info">
+                    <b>{item.user}</b>
+                    <span>{item.count} mensagem(ns) • Última atividade: {item.latest}</span>
+                  </div>
+                  <span className={`tag ${item.reviewed ? 'done' : item.risk}`}>
+                    {item.reviewed ? 'Revisado' : item.risk === 'alto' ? 'Alto risco' : item.risk === 'suspeito' ? 'Suspeito' : 'Normal'}
+                  </span>
+                  <button className="secondary" onClick={() => setSelectedUser(item.user)}>
+                    Ver histórico
+                  </button>
+                  <button className="review" onClick={() => review(item.user)} disabled={item.reviewed}>
+                    {item.reviewed ? <Check size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              )) : <p className="notice">Nenhum usuário encontrado.</p>}
+            </div>
+
+            {selectedUser && (
+              <div className="settings-panel" style={{ marginTop: '24px' }}>
+                <div className="panel-title">
+                  <div>
+                    <h3>Histórico de {selectedUser}</h3>
+                    <p>{selectedUserMessages.length} mensagem(ns) registrada(s).</p>
+                  </div>
+                  <button className="secondary" onClick={() => setSelectedUser('')}>Fechar</button>
+                </div>
+
+                <div className="message-list">
+                  {selectedUserMessages.map((message) => (
+                    <div className="message-row" key={message.id}>
+                      <div className="message-info">
+                        <b>{message.text}</b>
+                        <span>{message.time}</span>
+                      </div>
+                      <span className={`tag ${message.risk}`}>
+                        {message.risk === 'alto' ? 'Alto risco' : message.risk === 'suspeito' ? 'Suspeito' : 'Normal'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="rule-note">
+              <Wifi size={16} />
+              <span>Histórico demonstrativo. Revisões são locais e não bloqueiam usuários no TikTok.</span>
             </div>
           </section>
         ) : (
