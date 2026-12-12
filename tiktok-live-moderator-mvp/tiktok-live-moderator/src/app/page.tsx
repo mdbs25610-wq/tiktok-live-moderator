@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import AuthGate from '@/components/auth-gate';
+import { supabase } from '@/lib/supabase/client';
 import {
   Activity,
   AlertTriangle,
@@ -16,10 +18,21 @@ import {
   ShieldCheck,
   Users,
   Wifi,
+  LogOut,
 } from 'lucide-react';
 
 type Risk = 'normal' | 'suspeito' | 'alto';
+
+type MonitoredAccount = {
+  id: string;
+  platform: string;
+  username: string;
+  display_name: string | null;
+  connection_status: string;
+};
+
 type ChatMessage = {
+
   id: number;
   user: string;
   text: string;
@@ -44,6 +57,7 @@ const navItems: NavItem[] = [
   { label: 'Visão geral', Icon: Activity },
   { label: 'Mensagens', Icon: MessageSquare },
   { label: 'Usuários', Icon: Users },
+  { label: 'Contas', Icon: Wifi },
   { label: 'Filtros', Icon: Filter },
   { label: 'Configurações', Icon: Settings },
 ];
@@ -60,7 +74,11 @@ export default function Home() {
   const [riskFilter, setRiskFilter] = useState('todos');
   const [userSearch, setUserSearch] = useState('');
   const [selectedUser, setSelectedUser] = useState('');
-
+const [accounts, setAccounts] = useState<MonitoredAccount[]>([]);
+const [accountUsername, setAccountUsername] = useState('');
+const [accountLoading, setAccountLoading] = useState(false);
+const activeAccount = accounts[0] ?? null;
+const accountDisplay = activeAccount ? `@${activeAccount.username}` : 'Nenhuma conta cadastrada';
   const userStats = useMemo(() => {
     const grouped = new Map<string, ChatMessage[]>();
 
@@ -103,6 +121,40 @@ export default function Home() {
       console.error('Não foi possível carregar os filtros salvos.');
     }
   }, []);
+
+  useEffect(() => {
+  let active = true;
+
+  async function loadAccounts() {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      if (active) setNotice('Não foi possível identificar o usuário autenticado.');
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('monitored_accounts')
+      .select('id, platform, username, display_name, connection_status')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    if (!active) return;
+
+    if (error) {
+      setNotice('Erro ao carregar contas: ' + error.message);
+      return;
+    }
+
+    setAccounts(data ?? []);
+  }
+
+  void loadAccounts();
+
+  return () => {
+    active = false;
+  };
+}, []);
 
 
   const termList = useMemo(
@@ -148,7 +200,76 @@ export default function Home() {
     setNotice(`${user} marcado para revisão/moderação local.`);
   }
 
-  function saveFilters() {
+   async function addAccount() {
+    const username = accountUsername.trim().replace(/^@/, '').toLowerCase();
+
+    if (!username) {
+      setNotice('Digite o usuário do TikTok.');
+      return;
+    }
+
+    setAccountLoading(true);
+    setNotice('');
+
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      setNotice('Usuário não autenticado.');
+      setAccountLoading(false);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('monitored_accounts')
+      .insert({
+        user_id: user.id,
+        platform: 'tiktok',
+        username,
+        connection_status: 'disconnected',
+      })
+      .select('id, platform, username, display_name, connection_status')
+      .single();
+
+    if (error) {
+      setNotice(
+        error.code === '23505'
+          ? 'Essa conta já está cadastrada.'
+          : 'Erro ao cadastrar: ' + error.message
+      );
+      setAccountLoading(false);
+      return;
+    }
+
+    setAccounts((current) => [data, ...current]);
+    setAccountUsername('');
+    setNotice('Conta cadastrada com sucesso.');
+    setAccountLoading(false);
+  }
+
+  async function deleteAccount(accountId: string) {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      setNotice('Usuário não autenticado.');
+      return;
+    }
+
+    const { error } = await supabase
+      .from('monitored_accounts')
+      .delete()
+      .eq('id', accountId)
+      .eq('user_id', user.id);
+
+    if (error) {
+      setNotice('Erro ao excluir conta: ' + error.message);
+      return;
+    }
+
+    setAccounts((current) => current.filter((account) => account.id !== accountId));
+    setNotice('Conta excluída.');
+  }
+
+    function saveFilters() {
     try {
       localStorage.setItem(
         'silvah-live-moderator-filters',
@@ -160,7 +281,13 @@ export default function Home() {
     }
   }
 
+  async function signOut() {
+    const { error } = await supabase.auth.signOut();
+    if (error) setNotice('Não foi possível sair da conta.');
+  }
+
   return (
+    <AuthGate>
     <main className="shell">
       <aside className="sidebar">
         <div className="brand">
@@ -168,57 +295,69 @@ export default function Home() {
           <div><b>$ilvah</b><small>LIVE MODERATOR</small></div>
         </div>
         <div className="live-pill"><span /> MONITORAMENTO DEMO</div>
-        <nav>
-          {navItems.map(({ label, Icon }) => (
-            <button
-              key={label}
-              className={tab === label ? 'nav active' : 'nav'}
-              onClick={() => setTab(label)}
-            >
-              <Icon size={17} />{label}
-            </button>
-          ))}
-        </nav>
-        <div className="side-bottom">
-          <div className="account">
-            <div className="avatar">M</div>
-            <div><b>@markin_silvah</b><small>Conta monitorada</small></div>
-          </div>
-          <small className="version">VERSÃO 0.1.0 · MVP</small>
-        </div>
-      </aside>
+                  <nav>
+            {navItems.map(({ label, Icon }) => (
+              <button
+                key={label}
+                className={tab === label ? 'nav active' : 'nav'}
+                onClick={() => setTab(label)}
+              >
+                <Icon size={17} />
+                {label}
+              </button>
+            ))}
+          </nav>
 
-      <section className="main">
-        <header className="topbar">
-          <div>
-            <div className="eyebrow">PAINEL DE CONTROLE / {tab.toUpperCase()}</div>
-            <h1>{tab === 'Visão geral' ? 'Visão geral' : tab}</h1>
+          <div className="side-bottom">
+            <div className="account">
+              <div className="avatar">
+                {activeAccount ? activeAccount.username.charAt(0).toUpperCase() : '?'}
+              </div>
+              <div>
+                <b>{accountDisplay}</b>
+                <small>Conta monitorada</small>
+              </div>
+            </div>
+            <small className="version">VERSÃO 0.1.0 · MVP</small>
           </div>
-          <div className="top-actions">
-            <span className="status"><i /> Sistema local ativo</span>
-            <button className="icon-btn" title="Ajuda"><CircleHelp size={18} /></button>
-          </div>
-        </header>
+        </aside>
 
-        <div className="warning">
-          <AlertTriangle size={18} />
-          <div>
-            <b>Modo demonstração — sem conexão real com o TikTok.</b>
-            <span>As mensagens são fictícias. Nenhum usuário será silenciado ou banido na plataforma. A integração real depende de um provedor/API autorizado.</span>
-          </div>
-        </div>
+        <section className="main">
+          <header className="topbar">
+            <div>
+              <div className="eyebrow">PAINEL DE CONTROLE / {tab.toUpperCase()}</div>
+              <h1>{tab === 'Visão geral' ? 'Visão geral' : tab}</h1>
+            </div>
+            <div className="top-actions">
+              <span className="status"><i /> Sistema local ativo</span>
+              <button className="icon-btn" title="Ajuda"><CircleHelp size={18} /></button>
+              <button className="secondary" onClick={signOut} title="Sair da conta"><LogOut size={16} /> Sair</button>
+            </div>
+          </header>
 
-        <div className="welcome">
-          <div>
-            <div className="eyebrow">SUA LIVE, SOB CONTROLE</div>
-            <h2>Olá, <span>Markin.</span></h2>
-            <p>Acompanhe mensagens, identifique comportamentos suspeitos e revise alertas em um só lugar.</p>
+                  <div className="warning">
+            <AlertTriangle size={18} />
+            <div>
+              <b>Modo demonstração — sem conexão real com o TikTok.</b>
+              <span>As mensagens são fictícias. Nenhum usuário será silenciado ou banido na plataforma. A integração real depende de um provedor/API autorizado.</span>
+            </div>
           </div>
-          <div className="live-card">
-            <div className="live-card-icon"><Radio size={20} /></div>
-            <div><small>CONTA CONFIGURADA</small><b>@markin_silvah</b><span><i /> Aguardando conexão autorizada</span></div>
+
+          <div className="welcome">
+            <div>
+              <div className="eyebrow">SUA LIVE, SOB CONTROLE</div>
+              <h2>Olá, <span>{activeAccount ? activeAccount.username : 'bem-vindo'}.</span></h2>
+              <p>Acompanhe mensagens, identifique comportamentos suspeitos e revise alertas em um só lugar.</p>
+            </div>
+            <div className="live-card">
+              <div className="live-card-icon"><Radio size={20} /></div>
+              <div>
+                <small>CONTA CONFIGURADA</small>
+                <b>{accountDisplay}</b>
+                <span><i /> {activeAccount ? 'Aguardando conexão autorizada' : 'Nenhuma conta selecionada'}</span>
+              </div>
+            </div>
           </div>
-        </div>
 
         <div className="stats">
           <article><div className="stat-head">Mensagens recebidas <MessageSquare size={17} /></div><strong>{messages.length.toString().padStart(2, '0')}</strong><small>Dados de demonstração</small></article>
@@ -227,7 +366,67 @@ export default function Home() {
           <article><div className="stat-head">Motor de regras <Bot size={17} /></div><strong className="green">{enabled ? 'ATIVO' : 'PAUSADO'}</strong><small>Classificação no navegador</small></article>
         </div>
 
-        {tab === 'Filtros' ? (
+        {tab === 'Contas' ? (
+  <section className="panel" style={{ maxWidth: '900px', padding: '24px' }}>
+    <div className="panel-title">
+      <div>
+        <h3>Contas monitoradas</h3>
+        <p>Cadastre e gerencie suas contas do TikTok.</p>
+      </div>
+      <Wifi size={20} />
+    </div>
+
+    <div style={{ display: 'flex', gap: '12px', margin: '20px 0', flexWrap: 'wrap' }}>
+      <input
+        type="text"
+        placeholder="@usuario_do_tiktok"
+        value={accountUsername}
+        onChange={(event) => setAccountUsername(event.target.value)}
+        style={{ flex: 1, minWidth: '200px', padding: '12px' }}
+      />
+      <button
+        onClick={addAccount}
+        disabled={accountLoading}
+        style={{ padding: '12px 20px', cursor: 'pointer' }}
+      >
+        {accountLoading ? 'Cadastrando...' : 'Adicionar conta'}
+      </button>
+    </div>
+
+    {notice && <p style={{ marginBottom: '16px' }}>{notice}</p>}
+
+    <h3>Suas contas ({accounts.length})</h3>
+
+    {accounts.length === 0 ? (
+      <p style={{ padding: '20px 0' }}>Nenhuma conta cadastrada.</p>
+    ) : (
+      accounts.map((account) => (
+        <div
+          key={account.id}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '16px 0',
+            borderBottom: '1px solid #333',
+          }}
+        >
+          <div>
+            <strong>@{account.username}</strong>
+            <p>{account.platform.toUpperCase()} · {account.connection_status}</p>
+          </div>
+          <button
+            onClick={() => deleteAccount(account.id)}
+            style={{ padding: '8px 12px', cursor: 'pointer' }}
+          >
+            Excluir
+          </button>
+        </div>
+      ))
+    )}
+  </section>
+) : tab === 'Filtros' ? (
           <section className="panel settings-panel" style={{ maxWidth: '900px' }}>
             <div className="panel-title">
               <div>
@@ -462,5 +661,6 @@ export default function Home() {
         <footer><span>© 2026 $ilvah LIVE Moderator</span><span><span className="footer-dot" /> Ambiente de demonstração</span></footer>
       </section>
     </main>
+    </AuthGate>
   );
 }
