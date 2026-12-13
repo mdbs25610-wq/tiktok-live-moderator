@@ -6,14 +6,17 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "tiktok:test": "node scripts/tiktok-live-test.mjs",
+    "tiktok:worker": "node --env-file=.env.local scripts/tiktok-live-worker.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^0.468.0",
     "next": "^15.5.29",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tiktok-live-connector": "^2.6.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

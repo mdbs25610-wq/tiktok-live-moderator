@@ -44,15 +44,6 @@ type NavItem = {
   Icon: React.ComponentType<{ size?: number }>;
 };
 
-const initialMessages: ChatMessage[] = [
-  { id: 1, user: '@joaosilva', text: 'Salve, live boa!', time: '20:41:02', risk: 'normal' },
-  { id: 2, user: '@promo_oficial', text: 'Acesse meu link para ganhar dinheiro agora', time: '20:41:05', risk: 'alto' },
-  { id: 3, user: '@maria_22', text: 'Qual o nome dessa música?', time: '20:41:08', risk: 'normal' },
-  { id: 4, user: '@free_gift', text: 'Clique no link da bio e receba prêmio', time: '20:41:11', risk: 'suspeito' },
-  { id: 5, user: '@pedrobr', text: 'manda salve', time: '20:41:14', risk: 'normal' },
-  { id: 6, user: '@spam_bot', text: 'GANHE PIX GRÁTIS!!! link na bio', time: '20:41:17', risk: 'alto' },
-];
-
 const navItems: NavItem[] = [
   { label: 'Visão geral', Icon: Activity },
   { label: 'Mensagens', Icon: MessageSquare },
@@ -63,7 +54,8 @@ const navItems: NavItem[] = [
 ];
 
 export default function Home() {
-  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [blocked, setBlocked] = useState<string[]>([]);
   const [terms, setTerms] = useState('pix grátis, link na bio, ganhar dinheiro, clique no link');
   const [enabled, setEnabled] = useState(true);
@@ -74,11 +66,16 @@ export default function Home() {
   const [riskFilter, setRiskFilter] = useState('todos');
   const [userSearch, setUserSearch] = useState('');
   const [selectedUser, setSelectedUser] = useState('');
-const [accounts, setAccounts] = useState<MonitoredAccount[]>([]);
-const [accountUsername, setAccountUsername] = useState('');
-const [accountLoading, setAccountLoading] = useState(false);
-const activeAccount = accounts[0] ?? null;
-const accountDisplay = activeAccount ? `@${activeAccount.username}` : 'Nenhuma conta cadastrada';
+
+  const [accounts, setAccounts] = useState<MonitoredAccount[]>([]);
+  const [accountUsername, setAccountUsername] = useState('');
+  const [accountLoading, setAccountLoading] = useState(false);
+
+  const activeAccount = accounts[0] ?? null;
+  const accountDisplay = activeAccount
+    ? `@${activeAccount.username}`
+    : 'Nenhuma conta cadastrada';
+
   const userStats = useMemo(() => {
     const grouped = new Map<string, ChatMessage[]>();
 
@@ -87,8 +84,8 @@ const accountDisplay = activeAccount ? `@${activeAccount.username}` : 'Nenhuma c
       history.push(message);
       grouped.set(message.user, history);
     });
+        return Array.from(grouped.entries())
 
-    return Array.from(grouped.entries())
       .map(([user, history]) => ({
         user,
         count: history.length,
@@ -175,6 +172,142 @@ const accountDisplay = activeAccount ? `@${activeAccount.username}` : 'Nenhuma c
     if (/(.)\1{5,}|https?:\/\//i.test(messageText)) return 'suspeito';
     return 'normal';
   }
+
+
+useEffect(() => {
+  let active = true;
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+
+  async function loadLiveMessages() {
+    if (!activeAccount?.id) {
+      setMessages([]);
+      return;
+    }
+
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (!active || userError || !user) return;
+
+    const { data: live, error: liveError } = await supabase
+      .from('lives')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('account_id', activeAccount.id)
+      .eq('status', 'live')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!active) return;
+
+    if (liveError) {
+      setNotice('Erro ao localizar LIVE: ' + liveError.message);
+      return;
+    }
+
+    if (!live) {
+      setMessages([]);
+      return;
+    }
+
+    function formatMessage(row: {
+      id: number;
+      username: string;
+      message: string;
+      created_at: string;
+      risk_level: string | null;
+    }): ChatMessage {
+      const normalized = row.message.toLowerCase();
+      const termsList = terms
+        .split(',')
+        .map((term) => term.trim().toLowerCase())
+        .filter(Boolean);
+
+      let risk: Risk = 'normal';
+
+      if (row.risk_level === 'alto' || row.risk_level === 'suspeito') {
+        risk = row.risk_level;
+      } else if (termsList.some((term) => normalized.includes(term))) {
+        risk = 'alto';
+      } else if (/(.)\1{5,}|https?:\/\//i.test(row.message)) {
+        risk = 'suspeito';
+      }
+
+      return {
+        id: row.id,
+        user: row.username.startsWith('@')
+          ? row.username
+          : '@' + row.username,
+        text: row.message,
+        time: new Date(row.created_at).toLocaleTimeString('pt-BR'),
+        risk,
+      };
+    }
+
+    channel = supabase
+      .channel(`chat-${live.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `live_id=eq.${live.id}`,
+        },
+        (payload) => {
+          if (!active) return;
+
+          const row = payload.new as {
+            id: number;
+            username: string;
+            message: string;
+            created_at: string;
+            risk_level: string | null;
+          };
+
+          const newMessage = formatMessage(row);
+
+          setMessages((current) => {
+            if (current.some((item) => item.id === newMessage.id)) {
+              return current;
+            }
+
+            return [newMessage, ...current].slice(0, 100);
+          });
+        },
+      )
+      .subscribe();
+
+    const { data: rows, error: messagesError } = await supabase
+      .from('chat_messages')
+      .select('id, username, message, created_at, risk_level')
+      .eq('user_id', user.id)
+      .eq('live_id', live.id)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (!active) return;
+
+    if (messagesError) {
+      setNotice('Erro ao carregar comentários: ' + messagesError.message);
+      return;
+    }
+
+    setMessages((rows ?? []).map(formatMessage));
+  }
+
+  void loadLiveMessages();
+
+  return () => {
+    active = false;
+    if (channel) {
+      void supabase.removeChannel(channel);
+    }
+  };
+}, [activeAccount?.id, terms]);
 
   function simulate() {
     const examples: [string, string][] = [
